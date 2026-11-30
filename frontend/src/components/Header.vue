@@ -8,6 +8,7 @@
     const items = [
         { title: "SĀKUMS", to: "/" },
         { title: "KATALOGS", to: "/Catalog" },
+        { title: "SARAKSTI", to: "/Lists" },
         { title: "PAR MUMS", to: "/about" },
         { title: "PIESLĒGTIES", to: "/login" },
         { title: "REĢISTRĒTIES", to: "/register" },
@@ -19,6 +20,7 @@
       const items = [
         { title: "SĀKUMS", to: "/" },
         { title: "KATALOGS", to: "/Catalog" },
+        { title: "SARAKSTI", to: "/Lists" },
         { title: "PAR MUMS", to: "/about" },
       ]
     
@@ -78,6 +80,7 @@
         <nav>      
             <router-link to="/"><a class="logo">GAMESPACE</a></router-link>
             <router-link to="/Catalog" class="router-link"><a>KATALOGS</a></router-link>
+            <router-link to="/Lists" class="router-link"><a>SARAKSTI</a></router-link>
             <router-link to="/About" class="router-link"><a>PAR MUMS</a></router-link>
         </nav>
 

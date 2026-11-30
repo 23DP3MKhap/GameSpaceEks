@@ -86,6 +86,10 @@ Route::middleware('auth:sanctum')->post("/database/deletereview", [DatabaseContr
 
 Route::get('/user/lists', [ListController::class, 'index']);
 
+Route::get('/lists/search', [ListController::class, 'search']);
+
+Route::get('/games/{id}/lists', [ListController::class, 'forGame'])->whereNumber('id');
+
 Route::get('/lists/{list}', [ListController::class, 'show'])->whereNumber('list');
 
 Route::middleware('auth:sanctum', 'verified')->post('/lists', [ListController::class, 'store']);

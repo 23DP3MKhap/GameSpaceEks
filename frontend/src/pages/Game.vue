@@ -28,6 +28,7 @@
     const isAddingToList = ref(false)
     const addedList = ref(null)
     const listDialog = ref(false)
+    const publicLists = ref([])
     const today = new Date().toISOString().slice(0, 10)
 
     const statusVariants = [
@@ -95,7 +96,7 @@
             return
         }
 
-        await Promise.all([getReviews(), loadEntry()])
+        await Promise.all([getReviews(), loadEntry(), getPublicLists()])
 
         if (route.query.collection) {
             toggleCollectionForm()
@@ -114,9 +115,19 @@
         event.target.src = 'https://placehold.co/264x352/111/444?text=' + encodeURIComponent(game.value.title)
     }
 
+    function gamesText(count) {
+        const single = count % 10 === 1 && count % 100 !== 11
+        return `${count} ${single ? 'spēle' : 'spēles'}`
+    }
+
     async function getReviews() {
         const response = await axios.get('/api/database/getreviews', { params: { game_id: game.value.id } })
         reviews.value = response.data
+    }
+
+    async function getPublicLists() {
+        const response = await axios.get(`/api/games/${game.value.id}/lists`)
+        publicLists.value = response.data
     }
 
     async function loadEntry() {
@@ -212,6 +223,10 @@
         list.has_game = true
         addedList.value = list
         listDialog.value = true
+
+        if (list.is_public) {
+            await getPublicLists()
+        }
     }
 
     async function postReview() {
@@ -373,6 +388,21 @@
                 <section class="game-section">
                     <h2 class="section-title">Apraksts</h2>
                     <p class="game-description">{{ game.description || 'Apraksts nav pieejams' }}</p>
+                </section>
+
+                <section class="game-section">
+                    <h2 class="section-title">Saraksti</h2>
+
+                    <div class="public-lists">
+                        <router-link v-for="list in publicLists" :key="list.id" :to="`/List/${list.id}`" class="public-list">
+                            <span class="public-list-title">{{ list.title }}</span>
+                            <span class="public-list-meta">{{ list.user.username }} · {{ gamesText(list.games_count) }}</span>
+                        </router-link>
+
+                        <div v-if="publicLists.length === 0" class="empty-state">
+                            Šī spēle vēl nav iekļauta nevienā publiskā sarakstā.
+                        </div>
+                    </div>
                 </section>
 
                 <section class="game-section">
@@ -781,6 +811,46 @@ input[type="date"].custom-select {
     color: #aaa;
     margin: 0;
     white-space: pre-wrap;
+}
+
+.public-lists {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.public-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 12px 14px;
+    background: #111;
+    border: 1px solid #181818;
+    border-radius: 10px;
+    text-decoration: none;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.public-list:hover {
+    background: #141414;
+    border-color: #2a2a2a;
+}
+
+.public-list-title {
+    font-size: 14px;
+    color: #efefef;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.public-list-meta {
+    font-size: 12px;
+    color: #8f8f8f;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .review-form {

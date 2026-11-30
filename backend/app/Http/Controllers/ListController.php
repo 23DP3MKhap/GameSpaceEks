@@ -33,6 +33,33 @@ class ListController extends Controller
             ->get();
     }
 
+    public function search(Request $request)
+    {
+        $validated = $request->validate(['q' => 'required|string|min:2|max:100']);
+
+        return $this->publicLists()
+            ->where('title', 'like', "%{$validated['q']}%")
+            ->paginate(20);
+    }
+
+    public function forGame(int $id)
+    {
+        return $this->publicLists()
+            ->whereHas('games', fn ($games) => $games->whereKey($id))
+            ->limit(5)
+            ->get();
+    }
+
+    private function publicLists()
+    {
+        return GameList::where('is_public', true)
+            ->select(['id', 'user_id', 'title', 'description'])
+            ->with('user:id,username')
+            ->withCount(['games' => fn ($games) => $games->where('is_hidden', false)])
+            ->latest('updated_at')
+            ->latest('id');
+    }
+
     public function store(Request $request)
     {
         $validated = $request->validate([
