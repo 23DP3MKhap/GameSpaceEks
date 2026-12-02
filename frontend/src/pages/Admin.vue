@@ -258,7 +258,7 @@ async function deleteUserAvatar(user) {
                                             <button class="btn-edit" @click="confirm(`Atjaunināt spēles ${game.title} datus no IGDB? Manuāli veiktās izmaiņas tiks pārrakstītas.`, () => refreshGame(game.id))">Atjaunināt</button>
                                             <button v-if="game.is_hidden" class="btn-edit" @click="confirm(`Rādīt spēli ${game.title} katalogā?`, () => setHidden(game.id, false))">Rādīt</button>
                                             <button v-else class="btn-warn" @click="confirm(`Paslēpt spēli ${game.title} no kataloga?`, () => setHidden(game.id, true))">Paslēpt</button>
-                                            <button class="btn-delete" @click="confirm(`Dzēst spēli ${game.title}? Tiks dzēsti arī visi ar to saistītie kolekciju ieraksti, atsauksmes un sarakstu ieraksti.`, () => deleteGame(game.id))">Dzēst</button>
+                                            <button class="btn-delete" @click="confirm(`Dzēst spēli ${game.title}? Tiks dzēsti arī visi ar to saistītie kolekciju ieraksti, atsauksmes, sarakstu ieraksti un diskusijas.`, () => deleteGame(game.id))">Dzēst</button>
                                         </td>
                                     </tr>
                                 </tbody>

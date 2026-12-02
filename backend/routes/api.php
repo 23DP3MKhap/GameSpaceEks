@@ -4,6 +4,7 @@ use App\Http\Controllers\GameController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ListController;
+use App\Http\Controllers\DiscussionController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 
@@ -105,6 +106,14 @@ Route::middleware('auth:sanctum')->put('/lists/{list}/games/{game}', [ListContro
 Route::middleware('auth:sanctum')->delete('/lists/{list}/games/{game}', [ListController::class, 'removeGame'])->whereNumber(['list', 'game']);
 
 Route::middleware('auth:sanctum')->put('/lists/{list}/order', [ListController::class, 'reorder'])->whereNumber('list');
+
+Route::get('/games/{id}/discussions', [DiscussionController::class, 'index'])->whereNumber('id');
+
+Route::middleware('auth:sanctum', 'verified')->post('/games/{game}/discussions', [DiscussionController::class, 'store'])->whereNumber('game');
+
+Route::get('/discussions/{discussion}', [DiscussionController::class, 'show'])->whereNumber('discussion');
+
+Route::middleware('auth:sanctum', 'verified')->post('/discussions/{discussion}/messages', [DiscussionController::class, 'reply'])->whereNumber('discussion');
 
 // ADMIN ROUTES
 

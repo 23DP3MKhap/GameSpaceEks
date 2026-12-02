@@ -29,6 +29,13 @@
     const addedList = ref(null)
     const listDialog = ref(false)
     const publicLists = ref([])
+    const discussions = ref({ data: [], total: 0, current_page: 1, last_page: 1 })
+    const showDiscussionForm = ref(false)
+    const discussionTitle = ref('')
+    const discussionText = ref('')
+    const discussionError = ref('')
+    const discussionErrors = ref({})
+    const isCreatingDiscussion = ref(false)
     const today = new Date().toISOString().slice(0, 10)
 
     const statusVariants = [
@@ -50,6 +57,11 @@
     const reviewFieldErrors = {
         title: 'Virsrakstam jābūt no 1 līdz 50 rakstzīmēm.',
         content: 'Atsauksmes tekstam jābūt no 10 līdz 500 rakstzīmēm.',
+    }
+
+    const discussionFieldErrors = {
+        title: 'Nosaukumam jābūt no 1 līdz 100 rakstzīmēm.',
+        content: 'Ziņojumam jābūt no 1 līdz 1000 rakstzīmēm.',
     }
 
     const listAddErrors = {
@@ -96,7 +108,7 @@
             return
         }
 
-        await Promise.all([getReviews(), loadEntry(), getPublicLists()])
+        await Promise.all([getReviews(), loadEntry(), getPublicLists(), getDiscussions()])
 
         if (route.query.collection) {
             toggleCollectionForm()
@@ -115,9 +127,15 @@
         event.target.src = 'https://placehold.co/264x352/111/444?text=' + encodeURIComponent(game.value.title)
     }
 
-    function gamesText(count) {
+    function formatDateTime(value) {
+        const date = new Date(value)
+        const pad = number => String(number).padStart(2, '0')
+        return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+    }
+
+    function countText(count, one, many) {
         const single = count % 10 === 1 && count % 100 !== 11
-        return `${count} ${single ? 'spēle' : 'spēles'}`
+        return `${count} ${single ? one : many}`
     }
 
     async function getReviews() {
@@ -128,6 +146,11 @@
     async function getPublicLists() {
         const response = await axios.get(`/api/games/${game.value.id}/lists`)
         publicLists.value = response.data
+    }
+
+    async function getDiscussions(page = 1) {
+        const response = await axios.get(`/api/games/${game.value.id}/discussions`, { params: { page } })
+        discussions.value = response.data
     }
 
     async function loadEntry() {
@@ -259,6 +282,44 @@
     async function deleteReview() {
         await axios.post('/api/database/deletereview', { game_id: game.value.id })
         await getReviews()
+    }
+
+    function toggleDiscussionForm() {
+        if (!auth.user) {
+            router.push({ path: '/Login', query: { notice: 'discussion' } })
+            return
+        }
+        if (!auth.user.email_verified) {
+            discussionError.value = 'Apstiprini savu e-pasta adresi, lai izmantotu šo funkciju'
+            return
+        }
+
+        discussionError.value = ''
+        showDiscussionForm.value = !showDiscussionForm.value
+    }
+
+    async function createDiscussion() {
+        discussionError.value = ''
+        discussionErrors.value = {}
+        isCreatingDiscussion.value = true
+
+        try {
+            await axios.post('/api/database/addgame', { igdb_id: game.value.id })
+            const response = await axios.post(`/api/games/${game.value.id}/discussions`, {
+                title: discussionTitle.value,
+                content: discussionText.value,
+            })
+            router.push(`/Discussion/${response.data.id}`)
+        } catch (error) {
+            if (error.response?.status === 422) {
+                const fields = Object.keys(error.response.data.errors)
+                discussionErrors.value = Object.fromEntries(fields.map(field => [field, discussionFieldErrors[field]]))
+            } else {
+                discussionError.value = 'Neizdevās izveidot diskusiju. Mēģini vēlreiz.'
+            }
+        } finally {
+            isCreatingDiscussion.value = false
+        }
     }
 </script>
 
@@ -396,7 +457,7 @@
                     <div class="public-lists">
                         <router-link v-for="list in publicLists" :key="list.id" :to="`/List/${list.id}`" class="public-list">
                             <span class="public-list-title">{{ list.title }}</span>
-                            <span class="public-list-meta">{{ list.user.username }} · {{ gamesText(list.games_count) }}</span>
+                            <span class="public-list-meta">{{ list.user.username }} · {{ countText(list.games_count, 'spēle', 'spēles') }}</span>
                         </router-link>
 
                         <div v-if="publicLists.length === 0" class="empty-state">
@@ -458,8 +519,50 @@
                 </section>
 
                 <section class="game-section">
-                    <h2 class="section-title">Diskusijas</h2>
-                    <div class="empty-state">Vēl nav diskusiju.</div>
+                    <div class="section-header">
+                        <h2 class="section-title">Diskusijas ({{ discussions.total }})</h2>
+                        <v-btn class="btn-new-discussion" size="small" @click="toggleDiscussionForm">Jauna diskusija</v-btn>
+                    </div>
+                    <div v-if="discussionError" class="form-error discussion-error">{{ discussionError }}</div>
+
+                    <div v-if="showDiscussionForm" class="discussion-form panel">
+                        <v-text-field v-model="discussionTitle" label="Diskusijas nosaukums" maxlength="100" counter variant="outlined" density="compact"
+                            color="white" :error-messages="discussionErrors.title">
+                        </v-text-field>
+                        <v-textarea v-model="discussionText" label="Sākuma ziņojums" maxlength="1000" counter variant="outlined" density="compact"
+                            rows="4" no-resize color="white" :error-messages="discussionErrors.content">
+                        </v-textarea>
+                        <div class="form-actions">
+                            <v-btn class="btn-send" size="small" :loading="isCreatingDiscussion" @click="createDiscussion">
+                                Izveidot diskusiju
+                            </v-btn>
+                        </div>
+                    </div>
+
+                    <div class="discussion-list">
+                        <router-link v-for="discussion in discussions.data" :key="discussion.id" :to="`/Discussion/${discussion.id}`" class="discussion-item">
+                            <span class="public-list-title">{{ discussion.title }}</span>
+                            <span class="discussion-meta">
+                                {{ discussion.user.username }} · {{ formatDateTime(discussion.created_at) }} ·
+                                {{ countText(discussion.messages_count, 'ziņojums', 'ziņojumi') }} ·
+                                {{ countText(discussion.views_count, 'skatījums', 'skatījumi') }}
+                            </span>
+                        </router-link>
+
+                        <div v-if="discussions.total === 0" class="empty-state">
+                            Vēl nav diskusiju. Sāc pirmo!
+                        </div>
+                    </div>
+
+                    <v-pagination
+                        v-if="discussions.last_page > 1"
+                        class="pagination"
+                        density="compact"
+                        :total-visible="7"
+                        :length="discussions.last_page"
+                        :model-value="discussions.current_page"
+                        @update:model-value="getDiscussions"
+                    ></v-pagination>
                 </section>
             </template>
         </div>
@@ -673,7 +776,8 @@
     border-radius: 8px;
 }
 
-.btn-add-list {
+.btn-add-list,
+.btn-new-discussion {
     background: transparent;
     color: #fff;
     border: 1px solid rgba(255, 255, 255, 0.2);
@@ -805,6 +909,18 @@ input[type="date"].custom-select {
     margin: 0 0 16px;
 }
 
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.section-header .section-title {
+    margin: 0;
+}
+
 .game-description {
     font-size: 14px;
     line-height: 1.7;
@@ -813,13 +929,15 @@ input[type="date"].custom-select {
     white-space: pre-wrap;
 }
 
-.public-lists {
+.public-lists,
+.discussion-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
 
-.public-list {
+.public-list,
+.discussion-item {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -832,7 +950,8 @@ input[type="date"].custom-select {
     transition: border-color 0.15s, background 0.15s;
 }
 
-.public-list:hover {
+.public-list:hover,
+.discussion-item:hover {
     background: #141414;
     border-color: #2a2a2a;
 }
@@ -853,8 +972,35 @@ input[type="date"].custom-select {
     text-overflow: ellipsis;
 }
 
-.review-form {
+.discussion-meta {
+    font-size: 12px;
+    color: #8f8f8f;
+    overflow-wrap: anywhere;
+}
+
+.review-form,
+.discussion-form {
     margin-bottom: 16px;
+}
+
+.discussion-error {
+    margin: -8px 0 16px;
+}
+
+.pagination {
+    margin-top: 12px;
+}
+
+.pagination :deep(.v-pagination__item .v-btn),
+.pagination :deep(.v-pagination__prev .v-btn),
+.pagination :deep(.v-pagination__next .v-btn) {
+    color: #888;
+    font-size: 12px;
+}
+
+.pagination :deep(.v-pagination__item--is-active .v-btn) {
+    color: #4a9eff;
+    background: rgba(74, 158, 255, 0.12);
 }
 
 .form-actions {

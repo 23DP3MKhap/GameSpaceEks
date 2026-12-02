@@ -8,6 +8,7 @@ import Catalog from "../pages/Catalog.vue"
 import Game from "../pages/Game.vue"
 import List from "../pages/List.vue"
 import Lists from "../pages/Lists.vue"
+import Discussion from "../pages/Discussion.vue"
 import Admin from "../pages/Admin.vue"
 import About from "../pages/About.vue"
 import ForgotPassword from "../pages/ForgotPassword.vue"
@@ -22,6 +23,7 @@ const routes =[
     {path: "/Game/:id", component: Game},
     {path: "/List/:id", component: List},
     {path: "/Lists", component: Lists},
+    {path: "/Discussion/:id", component: Discussion},
     {path: "/Admin", component: Admin},
     {path: "/About", component: About}
 ]
