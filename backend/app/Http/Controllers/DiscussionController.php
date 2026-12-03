@@ -5,18 +5,29 @@ namespace App\Http\Controllers;
 use App\Models\Discussion;
 use App\Models\Game;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class DiscussionController extends Controller
 {
-    public function index(int $id)
+    public function index(Request $request, int $id)
     {
-        return Discussion::where('game_id', $id)
+        $validated = $request->validate([
+            'sort' => ['sometimes', Rule::in(['newest', 'popular', 'commented'])],
+        ]);
+
+        $query = Discussion::where('game_id', $id)
             ->with('user:id,username')
-            ->withCount('messages')
-            ->latest()
-            ->latest('id')
-            ->paginate(10);
+            ->withCount('messages');
+
+        match ($validated['sort'] ?? 'newest') {
+            'popular' => $query->orderByDesc('views_count'),
+            'commented' => $query->orderByDesc('messages_count'),
+            'newest' => null,
+        };
+
+        return $query->latest()->latest('id')->paginate(10);
     }
 
     public function store(Request $request, Game $game)
@@ -40,8 +51,18 @@ class DiscussionController extends Controller
         });
     }
 
-    public function show(Discussion $discussion)
+    public function show(Request $request, Discussion $discussion)
     {
+        $validated = $request->validate(['visitor_id' => 'nullable|uuid']);
+
+        $userId = auth('sanctum')->id();
+        $visitorId = $validated['visitor_id'] ?? null;
+        $viewer = $userId ? "user:{$userId}" : ($visitorId ? "guest:{$visitorId}" : null);
+
+        if ($viewer && Cache::add("discussion-view:{$discussion->id}:{$viewer}", true, now()->addDay())) {
+            $discussion->increment('views_count');
+        }
+
         return [
             'discussion' => $discussion->load(['user:id,username', 'game:id,title']),
             'messages' => $discussion->messages()

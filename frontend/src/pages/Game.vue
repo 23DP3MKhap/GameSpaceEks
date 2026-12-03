@@ -30,6 +30,7 @@
     const listDialog = ref(false)
     const publicLists = ref([])
     const discussions = ref({ data: [], total: 0, current_page: 1, last_page: 1 })
+    const discussionSort = ref('newest')
     const showDiscussionForm = ref(false)
     const discussionTitle = ref('')
     const discussionText = ref('')
@@ -64,6 +65,12 @@
         content: 'Ziņojumam jābūt no 1 līdz 1000 rakstzīmēm.',
     }
 
+    const discussionSortOptions = [
+        { value: 'newest', label: 'Jaunākās' },
+        { value: 'popular', label: 'Populārākās' },
+        { value: 'commented', label: 'Visvairāk komentētās' },
+    ]
+
     const listAddErrors = {
         409: 'Šī spēle jau ir šajā sarakstā',
         422: 'Sarakstā var būt ne vairāk kā 100 spēles',
@@ -96,6 +103,8 @@
         reviewTitle.value = review?.title ?? ''
         reviewText.value = review?.content ?? ''
     })
+
+    watch(discussionSort, () => getDiscussions())
 
     onMounted(async () => {
         try {
@@ -149,7 +158,7 @@
     }
 
     async function getDiscussions(page = 1) {
-        const response = await axios.get(`/api/games/${game.value.id}/discussions`, { params: { page } })
+        const response = await axios.get(`/api/games/${game.value.id}/discussions`, { params: { page, sort: discussionSort.value } })
         discussions.value = response.data
     }
 
@@ -521,6 +530,11 @@
                 <section class="game-section">
                     <div class="section-header">
                         <h2 class="section-title">Diskusijas ({{ discussions.total }})</h2>
+                        <select v-if="discussions.total > 1" class="sort-select" v-model="discussionSort" aria-label="Kārtošana">
+                            <option v-for="option in discussionSortOptions" :key="option.value" :value="option.value">
+                                {{ option.label }}
+                            </option>
+                        </select>
                         <v-btn class="btn-new-discussion" size="small" @click="toggleDiscussionForm">Jauna diskusija</v-btn>
                     </div>
                     <div v-if="discussionError" class="form-error discussion-error">{{ discussionError }}</div>
@@ -919,6 +933,24 @@ input[type="date"].custom-select {
 
 .section-header .section-title {
     margin: 0;
+}
+
+.sort-select {
+    margin-left: auto;
+    background: #0a0a0a;
+    border: 1px solid #2a2a2a;
+    border-radius: 6px;
+    color: #ccc;
+    font-size: 11px;
+    padding: 4px 8px;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+.sort-select:hover,
+.sort-select:focus {
+    border-color: #444;
 }
 
 .game-description {

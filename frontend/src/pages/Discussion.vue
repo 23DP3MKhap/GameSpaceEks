@@ -35,8 +35,18 @@
         return `${count} ${single ? one : many}`
     }
 
+    function getBrowserId() {
+        let id = localStorage.getItem('browser_id')
+        if (!id) {
+            id = crypto.randomUUID()
+            localStorage.setItem('browser_id', id)
+        }
+        return id
+    }
+
     async function loadMessages(page) {
-        const response = await axios.get(`/api/discussions/${route.params.id}`, { params: { page } })
+        const visitor_id = auth.user ? null : getBrowserId()
+        const response = await axios.get(`/api/discussions/${route.params.id}`, { params: { page, visitor_id } })
         discussion.value = response.data.discussion
         messages.value = response.data.messages
     }
