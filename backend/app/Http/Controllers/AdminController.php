@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Services\CloudinaryClient;
 use App\Services\IgdbClient;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use App\Models\Game;
+use App\Models\ModerationLog;
 use App\Models\Review;
 use App\Models\UserGame;
 
@@ -29,7 +31,8 @@ class AdminController extends Controller
         if (($validated['role'] ?? null) === 'user' && $request->user()->id == $id) {
             return response()->json(['message' => 'Nevar noņemt sev administratora lomu'], 403);
         }
-        $user->forceFill($validated)->save();
+        $user->forceFill($validated);
+        $this->withLog($user->isDirty('role') ? 'role_change' : 'content_edit', 'user', $user->id, fn () => $user->save());
     }
 
     public function deleteUser(Request $request, CloudinaryClient $cloudinary, $id){
@@ -37,17 +40,21 @@ class AdminController extends Controller
             return response()->json(['message' => 'Nevar dzēst savu kontu'], 403);
         }
         $user = User::findOrFail($id);
-        if ($user->avatar_url) {
-            $cloudinary->deleteAvatar($user->id);
-        }
-        $user->tokens()->delete();
-        $user->delete();
+        $this->withLog('content_delete', 'user', $user->id, function () use ($user, $cloudinary) {
+            if ($user->avatar_url) {
+                $cloudinary->deleteAvatar($user->id);
+            }
+            $user->tokens()->delete();
+            $user->delete();
+        });
     }
 
     public function deleteUserAvatar(CloudinaryClient $cloudinary, $id){
         $user = User::findOrFail($id);
-        $cloudinary->deleteAvatar($user->id);
-        $user->forceFill(['avatar_url' => null])->save();
+        $this->withLog('content_delete', 'avatar', $user->id, function () use ($user, $cloudinary) {
+            $cloudinary->deleteAvatar($user->id);
+            $user->forceFill(['avatar_url' => null])->save();
+        });
     }
 
     public function banUser(Request $request, $id){
@@ -55,12 +62,15 @@ class AdminController extends Controller
             return response()->json(['message' => 'Nevar bloķēt savu kontu'], 403);
         }
         $user = User::findOrFail($id);
-        $user->forceFill(['is_banned' => true])->save();
-        $user->tokens()->delete();
+        $this->withLog('ban', 'user', $user->id, function () use ($user) {
+            $user->forceFill(['is_banned' => true])->save();
+            $user->tokens()->delete();
+        });
     }
 
     public function unbanUser($id){
-        User::findOrFail($id)->forceFill(['is_banned' => false])->save();
+        $user = User::findOrFail($id);
+        $this->withLog('unban', 'user', $user->id, fn () => $user->forceFill(['is_banned' => false])->save());
     }
 
     public function getGames(Request $request){
@@ -79,26 +89,27 @@ class AdminController extends Controller
             'cover_url' => 'sometimes|nullable|url|max:250',
             'description' => 'sometimes|nullable|string|max:1000',
         ]);
-        $game->update($validated);
+        $this->withLog('game_update', 'game', $game->id, fn () => $game->update($validated));
     }
 
     public function hideGame($id){
-        Game::findOrFail($id)->forceFill(['is_hidden' => true])->save();
+        $game = Game::findOrFail($id);
+        $this->withLog('game_hide', 'game', $game->id, fn () => $game->forceFill(['is_hidden' => true])->save());
     }
 
     public function showGame($id){
-        Game::findOrFail($id)->forceFill(['is_hidden' => false])->save();
+        $game = Game::findOrFail($id);
+        $this->withLog('game_show', 'game', $game->id, fn () => $game->forceFill(['is_hidden' => false])->save());
     }
 
     public function refreshGame(IgdbClient $igdb, $id){
         $game = Game::findOrFail($id);
-        if (!Game::importFromIgdb($igdb, $game->id)) {
-            return response()->json(['message' => 'Spēle IGDB netika atrasta'], 404);
-        }
+        $this->withLog('game_update', 'game', $game->id, fn () => abort_unless(Game::importFromIgdb($igdb, $game->id), 404));
     }
 
     public function deleteGame($id){
-        Game::findOrFail($id)->delete();
+        $game = Game::findOrFail($id);
+        $this->withLog('game_delete', 'game', $game->id, fn () => $game->delete());
     }
 
     public function getReviews(Request $request){
@@ -108,12 +119,25 @@ class AdminController extends Controller
     }
 
     public function deleteReview($id){
-        Review::findOrFail($id)->delete();
+        $review = Review::findOrFail($id);
+        $this->withLog('content_delete', 'review', $review->id, fn () => $review->delete());
     }
 
     public function deleteUserCollection($id){
-        User::findOrFail($id);
-        UserGame::where('user_id', $id)->delete();
+        $user = User::findOrFail($id);
+        $this->withLog('content_delete', 'collection', $user->id, fn () => UserGame::where('user_id', $user->id)->delete());
+    }
+
+    private function withLog(string $action, string $targetType, int $targetId, callable $change){
+        DB::transaction(function () use ($action, $targetType, $targetId, $change) {
+            $change();
+            ModerationLog::create([
+                'admin_id' => auth()->id(),
+                'action_type' => $action,
+                'target_type' => $targetType,
+                'target_id' => $targetId,
+            ]);
+        });
     }
 
     private function perPage(Request $request){
