@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from '../plugins/axios'
 import { auth } from '../plugins/userinfo'
+import ReportDialog from '../components/ReportDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,6 +32,7 @@ const removeDialog = ref(false)
 const gameToRemove = ref(null)
 const removeError = ref('')
 const isRemoving = ref(false)
+const reportTarget = ref(null)
 let orderBeforeDrag = []
 
 const isOwner = computed(() => auth.user?.id === list.value.user_id)
@@ -233,6 +235,10 @@ async function removeGame() {
                         <v-btn class="btn-edit" @click="openEdit">Rediģēt</v-btn>
                         <v-btn class="btn-delete" @click="openDelete">Dzēst</v-btn>
                     </div>
+
+                    <div v-else-if="auth.user" class="list-actions">
+                        <v-btn class="btn-report" @click="reportTarget = { type: 'list', id: list.id }">Ziņot</v-btn>
+                    </div>
                 </section>
     
                 <section class="list-games">
@@ -395,6 +401,8 @@ async function removeGame() {
                 </v-card-actions>
             </v-card>
         </v-dialog>
+
+        <ReportDialog v-model="reportTarget" />
     </div>
 </template>
 
@@ -551,6 +559,15 @@ async function removeGame() {
     background: transparent;
     color: #ff5555;
     border: 1px solid #ff555533;
+    text-transform: none;
+    font-weight: 500;
+    border-radius: 8px;
+}
+
+.btn-report {
+    background: transparent;
+    color: #888;
+    border: 1px solid #2a2a2a;
     text-transform: none;
     font-weight: 500;
     border-radius: 8px;

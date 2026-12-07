@@ -5,6 +5,7 @@ use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ListController;
 use App\Http\Controllers\DiscussionController;
+use App\Http\Controllers\ReportController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 
@@ -114,6 +115,8 @@ Route::middleware('auth:sanctum', 'verified')->post('/games/{game}/discussions',
 Route::get('/discussions/{discussion}', [DiscussionController::class, 'show'])->whereNumber('discussion');
 
 Route::middleware('auth:sanctum', 'verified')->post('/discussions/{discussion}/messages', [DiscussionController::class, 'reply'])->whereNumber('discussion');
+
+Route::middleware('auth:sanctum', 'verified')->post('/reports', [ReportController::class, 'store']);
 
 // ADMIN ROUTES
 

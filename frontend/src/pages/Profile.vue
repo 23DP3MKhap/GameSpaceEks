@@ -4,6 +4,7 @@ import axios from '../plugins/axios'
 import { useRoute } from 'vue-router'
 import { auth } from '../plugins/userinfo'
 import router from '@/router';
+import ReportDialog from '../components/ReportDialog.vue'
 const route = useRoute()
 
 const profileusername = ref("placeholder_user")
@@ -38,6 +39,7 @@ const verificationLoading = ref(false)
 const verificationPurpose = ref('registration')
 const emailChangeRequest = ref(null)
 const resendLoading = ref(false)
+const reportTarget = ref(null)
 const sendError = ref(false)
 const collectionStatus = ref(null)
 const settingsIsPrivate = ref(false)
@@ -563,6 +565,7 @@ watch(deleteConfirmation, (open) => {
                     </div>
                     <div class="profile-bio">{{ profileBio }}</div>
                     <button v-if="isOwner" class="btn-settings" @click="openSettings">Rediģēt profilu</button>
+                    <button v-else-if="auth.user" class="btn-settings" @click="reportTarget = { type: 'user', id: route.params.id }">Ziņot par profilu</button>
                     <button
                         v-if="isOwner && !auth.user.email_verified"
                         class="btn-verify" 
@@ -926,6 +929,8 @@ watch(deleteConfirmation, (open) => {
                 </v-card-actions>
             </v-card>
         </v-dialog>
+
+        <ReportDialog v-model="reportTarget" />
     </div>
 </template>
 

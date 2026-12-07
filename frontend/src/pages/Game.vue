@@ -3,6 +3,7 @@
     import { useRoute, useRouter } from 'vue-router'
     import axios from '../plugins/axios'
     import { auth } from '../plugins/userinfo'
+    import ReportDialog from '../components/ReportDialog.vue'
 
     const route = useRoute()
     const router = useRouter()
@@ -37,6 +38,7 @@
     const discussionError = ref('')
     const discussionErrors = ref({})
     const isCreatingDiscussion = ref(false)
+    const reportTarget = ref(null)
     const today = new Date().toISOString().slice(0, 10)
 
     const statusVariants = [
@@ -517,6 +519,9 @@
                                     <button v-if="review === userReview" class="btn-delete-review" @click="deleteReview">
                                         Dzēst
                                     </button>
+                                    <button v-else-if="auth.user" class="btn-report" @click="reportTarget = { type: 'review', id: review.id }">
+                                        Ziņot
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -580,6 +585,8 @@
                 </section>
             </template>
         </div>
+
+        <ReportDialog v-model="reportTarget" />
 
         <v-dialog v-model="reviewDialog" max-width="400">
             <v-card class="dialog">
@@ -1168,6 +1175,20 @@ input[type="date"].custom-select {
 
 .btn-delete-review:hover {
     opacity: 1;
+}
+
+.btn-report {
+    background: transparent;
+    border: none;
+    color: #666;
+    font-size: 11px;
+    cursor: pointer;
+    padding: 0;
+    transition: color 0.15s;
+}
+
+.btn-report:hover {
+    color: #bbb;
 }
 
 .empty-state {

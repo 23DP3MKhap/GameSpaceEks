@@ -3,6 +3,7 @@
     import { useRoute } from 'vue-router'
     import axios from '../plugins/axios'
     import { auth } from '../plugins/userinfo'
+    import ReportDialog from '../components/ReportDialog.vue'
 
     const route = useRoute()
 
@@ -13,6 +14,7 @@
     const replyError = ref('')
     const replyFieldError = ref('')
     const isSending = ref(false)
+    const reportTarget = ref(null)
 
     onMounted(async () => {
         try {
@@ -96,6 +98,9 @@
                     <span>· {{ formatDateTime(discussion.created_at) }}</span>
                     <span>· {{ countText(messages.total, 'ziņojums', 'ziņojumi') }}</span>
                     <span>· {{ countText(discussion.views_count, 'skatījums', 'skatījumi') }}</span>
+                    <button v-if="auth.user && discussion.user.id !== auth.user.id" class="btn-report" @click="reportTarget = { type: 'discussion', id: discussion.id }">
+                        Ziņot
+                    </button>
                 </div>
 
                 <div class="messages">
@@ -112,6 +117,9 @@
                                 </router-link>
                                 <span v-if="message.user.id === discussion.user.id" class="message-badge">autors</span>
                                 <span class="message-date">{{ formatDateTime(message.created_at) }}</span>
+                                <button v-if="auth.user && message.user.id !== auth.user.id" class="btn-report" @click="reportTarget = { type: 'discussion_message', id: message.id }">
+                                    Ziņot
+                                </button>
                             </div>
                             <div class="message-text">{{ message.content }}</div>
                         </div>
@@ -149,6 +157,8 @@
                 </div>
             </template>
         </div>
+
+        <ReportDialog v-model="reportTarget" />
     </div>
 </template>
 
@@ -300,6 +310,25 @@
     font-size: 12px;
     font-weight: 400;
     color: gray;
+}
+
+.btn-report {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 400;
+    color: #666;
+    cursor: pointer;
+    transition: color 0.15s;
+}
+
+.btn-report:hover {
+    color: #bbb;
+}
+
+.discussion-meta .btn-report {
+    margin-left: auto;
 }
 
 .message-text {
