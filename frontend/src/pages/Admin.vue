@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import axios from '../plugins/axios'
 import { auth } from '../plugins/userinfo'
 import { useRouter } from 'vue-router'
@@ -10,6 +10,12 @@ const users = ref(emptyPage())
 const games = ref(emptyPage())
 const reviews = ref(emptyPage())
 const accessDenied = ref(false)
+
+const userSearch = ref('')
+const userStatus = ref(null)
+const userPhrase = computed(() => userSearch.value.trim())
+
+let searchTimeout = null
 
 const editUserDialog = ref(false)
 const editGameDialog = ref(false)
@@ -33,20 +39,27 @@ onMounted(async () => {
     await Promise.all([loadUsers(), loadGames(), loadReviews()])
 })
 
+watch(userPhrase, () => {
+    clearTimeout(searchTimeout)
+    searchTimeout = setTimeout(() => loadUsers(1), 500)
+})
+
+watch(userStatus, () => loadUsers(1))
+
 function emptyPage() {
     return { data: [], total: 0, current_page: 1, last_page: 1 }
 }
 
-async function loadPage(url, table, page) {
-    const { data } = await axios.get(url, { params: { page } })
+async function loadPage(url, table, page, filters = {}) {
+    const { data } = await axios.get(url, { params: { page, ...filters } })
     if (page > data.last_page) {
-        return loadPage(url, table, data.last_page)
+        return loadPage(url, table, data.last_page, filters)
     }
     table.value = data
 }
 
 async function loadUsers(page = users.value.current_page) {
-    await loadPage('/api/admin/users', users, page)
+    await loadPage('/api/admin/users', users, page, { search: userPhrase.value, status: userStatus.value })
 }
 
 async function loadGames(page = games.value.current_page) {
@@ -171,7 +184,22 @@ async function deleteUserAvatar(user) {
                         Lietotāji <span class="count">{{ users.total }}</span>
                     </v-expansion-panel-title>
                     <v-expansion-panel-text class="panel-text">
-                        <div class="table-wrap">
+                        <div class="filters">
+                            <div class="edit-field filter-search">
+                                <label for="user-search" class="edit-label">Segvārds vai e-pasts</label>
+                                <input id="user-search" v-model="userSearch" class="edit-input" maxlength="50" placeholder="Piemēram, anna">
+                            </div>
+                            <div class="edit-field">
+                                <label for="user-status" class="edit-label">Statuss</label>
+                                <select id="user-status" v-model="userStatus" class="edit-input">
+                                    <option :value="null">Visi</option>
+                                    <option value="active">Aktīvs</option>
+                                    <option value="banned">Bloķēts</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div v-if="users.total === 0" class="empty-state">Neviens lietotājs neatbilst meklēšanai</div>
+                        <div v-else class="table-wrap">
                             <table class="table">
                                 <thead>
                                     <tr>
@@ -471,6 +499,23 @@ async function deleteUserAvatar(user) {
 .panel-text {
     background: #0d0d0d !important;
     color: #ccc !important;
+}
+
+.filters {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.filter-search {
+    flex: 1;
+    max-width: 320px;
+}
+
+.empty-state {
+    padding: 24px 12px;
+    font-size: 12px;
+    color: #555;
 }
 
 .table-wrap {

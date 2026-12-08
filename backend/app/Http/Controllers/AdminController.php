@@ -15,7 +15,15 @@ use App\Models\UserGame;
 class AdminController extends Controller
 {
     public function getUsers(Request $request){
+        $validated = $request->validate([
+            'search' => 'nullable|string|max:50',
+            'status' => 'nullable|in:active,banned',
+        ]);
         return User::select('id', 'username', 'email', 'bio', 'avatar_url', 'role', 'is_banned', 'created_at')
+            ->when($validated['search'] ?? null, fn ($query, $search) => $query->where(fn ($query) => $query
+                ->where('username', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")))
+            ->when($validated['status'] ?? null, fn ($query, $status) => $query->where('is_banned', $status === 'banned'))
             ->orderBy('id')
             ->paginate($this->perPage($request));
     }
