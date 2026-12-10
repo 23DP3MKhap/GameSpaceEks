@@ -9,7 +9,44 @@ const router = useRouter()
 const users = ref(emptyPage())
 const games = ref(emptyPage())
 const reviews = ref(emptyPage())
+const reports = ref(emptyPage())
 const accessDenied = ref(false)
+
+const reportStatus = ref('new')
+
+const reportTypes = {
+    review: 'Atsauksme',
+    discussion: 'Diskusijas tēma',
+    discussion_message: 'Diskusijas ziņojums',
+    user: 'Profils',
+    list: 'Saraksts',
+}
+
+const reportReasons = {
+    spam: 'Surogātpasts',
+    offensive: 'Aizskarošs saturs',
+    inappropriate_image: 'Nepiemērots attēls',
+    spoiler: 'Spoileris',
+    other: 'Cits',
+}
+
+const reportPreviews = {
+    review: (target) => `${target.title}: ${target.content}`,
+    discussion: (target) => target.title,
+    discussion_message: (target) => target.content,
+    user: (target) => target.bio || 'Bez apraksta',
+    list: (target) => target.description ? `${target.title}: ${target.description}` : target.title,
+}
+
+const reportLinks = {
+    review: (target) => `/Game/${target.game_id}`,
+    discussion: (target) => `/Discussion/${target.id}`,
+    discussion_message: (target) => `/Discussion/${target.discussion_id}`,
+    user: (target) => `/User/${target.id}/Profile`,
+    list: (target) => `/List/${target.id}`,
+}
+
+const decisionNotice = 'Sūdzību iesniedzējiem tiks nosūtīts e-pasts ar lēmumu.'
 
 const userSearch = ref('')
 const userStatus = ref(null)
@@ -36,7 +73,7 @@ onMounted(async () => {
         accessDenied.value = true
         return
     }
-    await Promise.all([loadUsers(), loadGames(), loadReviews()])
+    await Promise.all([loadReports(), loadUsers(), loadGames(), loadReviews()])
 })
 
 watch(userPhrase, () => {
@@ -45,6 +82,8 @@ watch(userPhrase, () => {
 })
 
 watch(userStatus, () => loadUsers(1))
+
+watch(reportStatus, () => loadReports(1))
 
 function emptyPage() {
     return { data: [], total: 0, current_page: 1, last_page: 1 }
@@ -68,6 +107,14 @@ async function loadGames(page = games.value.current_page) {
 
 async function loadReviews(page = reviews.value.current_page) {
     await loadPage('/api/admin/reviews', reviews, page)
+}
+
+async function loadReports(page = reports.value.current_page) {
+    await loadPage('/api/admin/reports', reports, page, { status: reportStatus.value })
+}
+
+function reportAuthor(report) {
+    return report.target_type === 'user' ? report.target : report.target?.user
 }
 
 function openEditUser(user) {
@@ -120,7 +167,7 @@ async function runConfirm() {
     try {
         await confirmAction.value()
     } catch (error) {
-        confirmError.value = error.response?.status === 403
+        confirmError.value = [403, 409].includes(error.response?.status)
             ? error.response.data.message
             : 'Neizdevās izpildīt darbību.'
         return
@@ -167,6 +214,15 @@ async function deleteUserAvatar(user) {
     user.avatar_url = null
     await loadUsers()
 }
+
+async function resolveReports(report, decision) {
+    await axios.post('/api/admin/reports/resolve', {
+        target_type: report.target_type,
+        target_id: report.target_id,
+        decision,
+    })
+    await Promise.all([loadReports(), loadUsers(), loadReviews()])
+}
 </script>
 
 <template>
@@ -178,6 +234,76 @@ async function deleteUserAvatar(user) {
             <h1 class="admin-title">Administratora Panelis</h1>
 
             <v-expansion-panels variant="accordion" class="panels">
+
+                <v-expansion-panel>
+                    <v-expansion-panel-title class="panel-title">
+                        Sūdzības <span class="count">{{ reports.total }}</span>
+                    </v-expansion-panel-title>
+                    <v-expansion-panel-text class="panel-text">
+                        <div class="filters">
+                            <div class="edit-field">
+                                <label for="report-status" class="edit-label">Statuss</label>
+                                <select id="report-status" v-model="reportStatus" class="edit-input">
+                                    <option value="new">Jaunas</option>
+                                    <option value="approved">Apstiprinātas</option>
+                                    <option value="rejected">Noraidītas</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div v-if="reports.total === 0" class="empty-state">Nav sūdzību</div>
+                        <div v-else class="table-wrap">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Veids</th>
+                                        <th>Saturs</th>
+                                        <th>Autors</th>
+                                        <th>Sūdzības</th>
+                                        <th>Iemesli</th>
+                                        <th v-if="reportStatus === 'new'">Darbības</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="report in reports.data" :key="`${report.target_type}:${report.target_id}`">
+                                        <td>{{ reportTypes[report.target_type] }}</td>
+                                        <td class="content-cell">
+                                            <a v-if="report.target" class="user-link" @click="router.push(reportLinks[report.target_type](report.target))">
+                                                {{ reportPreviews[report.target_type](report.target) }}
+                                            </a>
+                                            <span v-else class="muted">Saturs jau dzēsts</span>
+                                        </td>
+                                        <td>{{ reportAuthor(report)?.username || '-' }}</td>
+                                        <td>{{ report.reports_count }}</td>
+                                        <td>
+                                            <div v-for="(count, reason) in report.reasons" :key="reason">
+                                                {{ reportReasons[reason] }}<span v-if="count > 1" class="muted"> × {{ count }}</span>
+                                            </div>
+                                            <div v-for="(comment, index) in report.comments" :key="index" class="report-comment">
+                                                “{{ comment }}”
+                                            </div>
+                                        </td>
+                                        <td v-if="reportStatus === 'new'" class="actions">
+                                            <button v-if="!report.target" class="btn-edit" @click="confirm(`Saturs jau ir dzēsts. Apstiprināt sūdzības? ${decisionNotice}`, () => resolveReports(report, 'delete_content'))">Apstiprināt</button>
+                                            <button v-else-if="report.target_type === 'user'" class="btn-delete" @click="confirm(`Notīrīt lietotāja ${report.target.username} profila aprakstu un attēlu? ${decisionNotice}`, () => resolveReports(report, 'delete_content'))">Notīrīt profilu</button>
+                                            <button v-else class="btn-delete" @click="confirm(`Dzēst saturu (${reportTypes[report.target_type].toLowerCase()})? ${decisionNotice}`, () => resolveReports(report, 'delete_content'))">Dzēst saturu</button>
+                                            <button v-if="report.target" class="btn-warn" @click="confirm(`Bloķēt lietotāju ${reportAuthor(report).username}? ${decisionNotice}`, () => resolveReports(report, 'ban_author'))">Bloķēt autoru</button>
+                                            <button class="btn-edit" @click="confirm(`Noraidīt sūdzības? ${decisionNotice}`, () => resolveReports(report, 'reject'))">Noraidīt</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <v-pagination
+                            v-if="reports.last_page > 1"
+                            class="pagination"
+                            density="compact"
+                            :total-visible="7"
+                            :length="reports.last_page"
+                            :model-value="reports.current_page"
+                            @update:model-value="loadReports"
+                        ></v-pagination>
+                    </v-expansion-panel-text>
+                </v-expansion-panel>
 
                 <v-expansion-panel>
                     <v-expansion-panel-title class="panel-title">
@@ -553,6 +679,18 @@ async function deleteUserAvatar(user) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.muted {
+    color: #555;
+}
+
+.report-comment {
+    max-width: 240px;
+    margin-top: 4px;
+    font-size: 11px;
+    color: #777;
+    overflow-wrap: anywhere;
 }
 
 .pagination {

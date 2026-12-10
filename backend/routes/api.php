@@ -139,4 +139,7 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
 
     Route::delete('/admin/users/{id}/collection', [AdminController::class, 'deleteUserCollection']);
     Route::delete('/admin/users/{id}/avatar', [AdminController::class, 'deleteUserAvatar']);
+
+    Route::get('/admin/reports', [AdminController::class, 'getReports']);
+    Route::post('/admin/reports/resolve', [AdminController::class, 'resolveReports']);
 });

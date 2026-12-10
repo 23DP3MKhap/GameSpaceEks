@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendEmail;
 use App\Services\CloudinaryClient;
 use App\Services\IgdbClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use App\Models\User;
 use App\Models\Game;
 use App\Models\ModerationLog;
+use App\Models\Report;
 use App\Models\Review;
 use App\Models\UserGame;
 
@@ -70,10 +73,7 @@ class AdminController extends Controller
             return response()->json(['message' => 'Nevar bloķēt savu kontu'], 403);
         }
         $user = User::findOrFail($id);
-        $this->withLog('ban', 'user', $user->id, function () use ($user) {
-            $user->forceFill(['is_banned' => true])->save();
-            $user->tokens()->delete();
-        });
+        $this->withLog('ban', 'user', $user->id, fn () => $this->ban($user));
     }
 
     public function unbanUser($id){
@@ -136,16 +136,125 @@ class AdminController extends Controller
         $this->withLog('content_delete', 'collection', $user->id, fn () => UserGame::where('user_id', $user->id)->delete());
     }
 
+    public function getReports(Request $request){
+        $status = $request->validate(['status' => 'sometimes|in:new,approved,rejected'])['status'] ?? 'new';
+
+        $groups = Report::select('target_type', 'target_id')
+            ->selectRaw('COUNT(*) as reports_count')
+            ->where('status', $status)
+            ->groupBy('target_type', 'target_id')
+            ->orderByDesc('reports_count')
+            ->orderByRaw('MIN(created_at)')
+            ->paginate($this->perPage($request));
+
+        $reports = Report::where('status', $status)
+            ->whereIn('target_id', $groups->pluck('target_id'))
+            ->get(['target_type', 'target_id', 'reason', 'comment'])
+            ->groupBy(fn ($report) => "{$report->target_type}:{$report->target_id}");
+
+        $targets = $groups->groupBy('target_type')->map(fn ($items, $type) => Report::TARGETS[$type]::query()
+            ->when($type !== 'user', fn ($query) => $query->with('user:id,username'))
+            ->findMany($items->pluck('target_id'))
+            ->keyBy('id'));
+
+        return $groups->through(function ($group) use ($reports, $targets) {
+            $groupReports = $reports["{$group->target_type}:{$group->target_id}"];
+            return [
+                'target_type' => $group->target_type,
+                'target_id' => $group->target_id,
+                'reports_count' => $group->reports_count,
+                'reasons' => $groupReports->countBy('reason'),
+                'comments' => $groupReports->pluck('comment')->filter()->values(),
+                'target' => $targets[$group->target_type]->get($group->target_id),
+            ];
+        });
+    }
+
+    public function resolveReports(Request $request, CloudinaryClient $cloudinary){
+        $validated = $request->validate([
+            'target_type' => ['required', Rule::in(array_keys(Report::TARGETS))],
+            'target_id' => 'required|integer',
+            'decision' => 'required|in:delete_content,ban_author,reject',
+        ]);
+
+        $reports = Report::with('reporter:id,username,email')
+            ->where('status', 'new')
+            ->where('target_type', $validated['target_type'])
+            ->where('target_id', $validated['target_id'])
+            ->get();
+        abort_if($reports->isEmpty(), 409, 'Sūdzības jau ir izskatītas');
+
+        $target = Report::TARGETS[$validated['target_type']]::find($validated['target_id']);
+        $author = $target instanceof User ? $target : $target?->user;
+
+        if ($validated['decision'] === 'ban_author') {
+            abort_unless($author, 409, 'Saturs jau ir dzēsts, autoru nevar noteikt');
+            if ($author->is($request->user())) {
+                return response()->json(['message' => 'Nevar bloķēt savu kontu'], 403);
+            }
+        }
+
+        DB::transaction(function () use ($validated, $reports, $target, $author, $cloudinary) {
+            if ($validated['decision'] === 'delete_content' && $target) {
+                $this->deleteReportedContent($validated['target_type'], $target, $cloudinary);
+            }
+            if ($validated['decision'] === 'ban_author') {
+                $this->withLog('ban', 'user', $author->id, fn () => $this->ban($author));
+            }
+            Report::whereKey($reports->modelKeys())->update([
+                'status' => $validated['decision'] === 'reject' ? 'rejected' : 'approved',
+                'resolved_by' => auth()->id(),
+                'resolved_at' => now(),
+            ]);
+            $reports->each(fn ($report) => $this->log('report_resolve', 'report', $report->id));
+        });
+
+        $reports->each(fn ($report) => SendEmail::dispatch(
+            $report->reporter->email,
+            $report->reporter->username,
+            'GameSpace | Tava sūdzība ir izskatīta',
+            view('emails.report-result', [
+                'username' => $report->reporter->username,
+                'targetType' => $report->target_type,
+                'date' => $report->created_at->format('d.m.Y.'),
+                'reason' => $report->reason,
+                'decision' => $validated['decision'],
+            ])->render(),
+        ));
+    }
+
+    private function deleteReportedContent(string $type, $target, CloudinaryClient $cloudinary){
+        if ($target instanceof User) {
+            $this->withLog('content_delete', 'profile', $target->id, function () use ($target, $cloudinary) {
+                if ($target->avatar_url) {
+                    $cloudinary->deleteAvatar($target->id);
+                }
+                $target->forceFill(['bio' => null, 'avatar_url' => null])->save();
+            });
+            return;
+        }
+        $this->withLog('content_delete', $type, $target->id, fn () => $target->delete());
+    }
+
+    private function ban(User $user){
+        $user->forceFill(['is_banned' => true])->save();
+        $user->tokens()->delete();
+    }
+
     private function withLog(string $action, string $targetType, int $targetId, callable $change){
         DB::transaction(function () use ($action, $targetType, $targetId, $change) {
             $change();
-            ModerationLog::create([
-                'admin_id' => auth()->id(),
-                'action_type' => $action,
-                'target_type' => $targetType,
-                'target_id' => $targetId,
-            ]);
+            $this->log($action, $targetType, $targetId);
         });
+    }
+
+    private function log(string $action, string $targetType, int $targetId){
+        ModerationLog::create([
+            'admin_id' => auth()->id(),
+            'action_type' => $action,
+            'target_type' => $targetType,
+            'target_id' => $targetId,
+        ]);
     }
 
     private function perPage(Request $request){
