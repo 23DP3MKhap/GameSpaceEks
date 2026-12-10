@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use App\Models\User;
 use App\Models\Game;
+use App\Models\Discussion;
+use App\Models\DiscussionMessage;
+use App\Models\GameList;
 use App\Models\ModerationLog;
 use App\Models\Report;
 use App\Models\Review;
@@ -126,14 +129,73 @@ class AdminController extends Controller
             ->paginate($this->perPage($request));
     }
 
+    public function updateReview(Request $request, $id){
+        $review = Review::findOrFail($id);
+        $validated = $request->validate([
+            'title' => 'required|string|max:50',
+            'content' => 'required|string|min:10|max:500',
+        ]);
+        $this->withLog('content_edit', 'review', $review->id, fn () => $review->update($validated));
+    }
+
     public function deleteReview($id){
         $review = Review::findOrFail($id);
         $this->withLog('content_delete', 'review', $review->id, fn () => $review->delete());
     }
 
+    public function updateDiscussion(Request $request, $id){
+        $discussion = Discussion::findOrFail($id);
+        $validated = $request->validate(['title' => 'required|string|max:100']);
+        $this->withLog('content_edit', 'discussion', $discussion->id, fn () => $discussion->update($validated));
+    }
+
+    public function deleteDiscussion($id){
+        $discussion = Discussion::findOrFail($id);
+        $this->withLog('content_delete', 'discussion', $discussion->id, fn () => $discussion->delete());
+    }
+
+    public function updateMessage(Request $request, $id){
+        $message = DiscussionMessage::findOrFail($id);
+        $validated = $request->validate(['content' => 'required|string|max:1000']);
+        $this->withLog('content_edit', 'discussion_message', $message->id, fn () => $message->update($validated));
+    }
+
+    public function deleteMessage($id){
+        $message = DiscussionMessage::findOrFail($id);
+        $this->withLog('content_delete', 'discussion_message', $message->id, fn () => $message->delete());
+    }
+
+    public function updateList(Request $request, $id){
+        $list = GameList::findOrFail($id);
+        $validated = $request->validate([
+            'title' => 'required|string|max:100',
+            'description' => 'nullable|string|max:500',
+        ]);
+        $this->withLog('content_edit', 'list', $list->id, fn () => $list->update($validated));
+        return $list;
+    }
+
+    public function deleteList($id){
+        $list = GameList::findOrFail($id);
+        $this->withLog('content_delete', 'list', $list->id, fn () => $list->delete());
+    }
+
+    public function deleteListNote($id, $gameId){
+        $list = GameList::findOrFail($id);
+        $list->games()->findOrFail($gameId);
+        $this->withLog('content_delete', 'list', $list->id, fn () => $list->games()->updateExistingPivot($gameId, ['note' => null]));
+    }
+
     public function deleteUserCollection($id){
         $user = User::findOrFail($id);
         $this->withLog('content_delete', 'collection', $user->id, fn () => UserGame::where('user_id', $user->id)->delete());
+    }
+
+    public function deleteCollectionNote($id, $gameId){
+        $user = User::findOrFail($id);
+        $entry = UserGame::where('user_id', $user->id)->where('game_id', $gameId);
+        abort_unless($entry->exists(), 404);
+        $this->withLog('content_delete', 'collection', $user->id, fn () => $entry->update(['note' => null]));
     }
 
     public function getReports(Request $request){

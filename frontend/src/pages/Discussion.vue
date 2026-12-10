@@ -1,11 +1,12 @@
 <script setup>
-    import { ref, onMounted } from 'vue'
-    import { useRoute } from 'vue-router'
+    import { ref, computed, onMounted } from 'vue'
+    import { useRoute, useRouter } from 'vue-router'
     import axios from '../plugins/axios'
     import { auth } from '../plugins/userinfo'
     import ReportDialog from '../components/ReportDialog.vue'
 
     const route = useRoute()
+    const router = useRouter()
 
     const discussion = ref(null)
     const messages = ref(null)
@@ -15,6 +16,22 @@
     const replyFieldError = ref('')
     const isSending = ref(false)
     const reportTarget = ref(null)
+    const editDialog = ref(false)
+    const editTarget = ref(null)
+    const editText = ref('')
+    const editError = ref('')
+    const isSavingEdit = ref(false)
+    const deleteDialog = ref(false)
+    const deleteTarget = ref(null)
+    const deleteError = ref('')
+    const isDeleting = ref(false)
+
+    const isAdmin = computed(() => auth.user?.role === 'admin')
+
+    const fieldErrors = {
+        title: 'Nosaukumam jābūt no 1 līdz 100 rakstzīmēm.',
+        content: 'Ziņojumam jābūt no 1 līdz 1000 rakstzīmēm.',
+    }
 
     onMounted(async () => {
         try {
@@ -67,7 +84,7 @@
             await axios.post(`/api/discussions/${discussion.value.id}/messages`, { content: replyText.value })
         } catch (error) {
             if (error.response?.status === 422) {
-                replyFieldError.value = 'Ziņojumam jābūt no 1 līdz 1000 rakstzīmēm.'
+                replyFieldError.value = fieldErrors.content
             } else {
                 replyError.value = 'Neizdevās publicēt ziņojumu. Mēģini vēlreiz.'
             }
@@ -78,6 +95,68 @@
 
         replyText.value = ''
         await loadMessages(Math.ceil((messages.value.total + 1) / messages.value.per_page))
+    }
+
+    function openEdit(url, item, field) {
+        editTarget.value = { url, item, field }
+        editText.value = item[field]
+        editError.value = ''
+        editDialog.value = true
+    }
+
+    async function saveEdit() {
+        const { url, item, field } = editTarget.value
+        isSavingEdit.value = true
+        editError.value = ''
+        try {
+            await axios.put(url, { [field]: editText.value })
+            item[field] = editText.value.trim()
+            editDialog.value = false
+        } catch (error) {
+            editError.value = error.response?.status === 422
+                ? fieldErrors[field]
+                : 'Neizdevās saglabāt. Mēģini vēlreiz.'
+        } finally {
+            isSavingEdit.value = false
+        }
+    }
+
+    function openDeleteDiscussion() {
+        deleteTarget.value = {
+            url: `/api/admin/discussions/${discussion.value.id}`,
+            title: 'Dzēst diskusiju?',
+            text: `Diskusija „${discussion.value.title}“ un visi tās ziņojumi tiks neatgriezeniski dzēsti.`,
+            onDeleted: () => router.push(`/Game/${discussion.value.game.id}`),
+        }
+        deleteError.value = ''
+        deleteDialog.value = true
+    }
+
+    function openDeleteMessage(message) {
+        const { current_page, data } = messages.value
+        deleteTarget.value = {
+            url: `/api/admin/messages/${message.id}`,
+            title: 'Dzēst ziņojumu?',
+            text: `Lietotāja ${message.user.username} ziņojums tiks neatgriezeniski dzēsts.`,
+            onDeleted: () => loadMessages(data.length === 1 && current_page > 1 ? current_page - 1 : current_page),
+        }
+        deleteError.value = ''
+        deleteDialog.value = true
+    }
+
+    async function confirmDelete() {
+        isDeleting.value = true
+        deleteError.value = ''
+        try {
+            await axios.delete(deleteTarget.value.url)
+        } catch {
+            deleteError.value = 'Neizdevās dzēst. Mēģini vēlreiz.'
+            return
+        } finally {
+            isDeleting.value = false
+        }
+        deleteDialog.value = false
+        await deleteTarget.value.onDeleted()
     }
 </script>
 
@@ -98,7 +177,11 @@
                     <span>· {{ formatDateTime(discussion.created_at) }}</span>
                     <span>· {{ countText(messages.total, 'ziņojums', 'ziņojumi') }}</span>
                     <span>· {{ countText(discussion.views_count, 'skatījums', 'skatījumi') }}</span>
-                    <button v-if="auth.user && discussion.user.id !== auth.user.id" class="btn-report" @click="reportTarget = { type: 'discussion', id: discussion.id }">
+                    <span v-if="isAdmin && discussion.user.id !== auth.user.id" class="admin-actions">
+                        <button class="btn-action" @click="openEdit(`/api/admin/discussions/${discussion.id}`, discussion, 'title')">Rediģēt</button>
+                        <button class="btn-action btn-action-delete" @click="openDeleteDiscussion">Dzēst</button>
+                    </span>
+                    <button v-else-if="auth.user && discussion.user.id !== auth.user.id" class="btn-report" @click="reportTarget = { type: 'discussion', id: discussion.id }">
                         Ziņot
                     </button>
                 </div>
@@ -117,7 +200,11 @@
                                 </router-link>
                                 <span v-if="message.user.id === discussion.user.id" class="message-badge">autors</span>
                                 <span class="message-date">{{ formatDateTime(message.created_at) }}</span>
-                                <button v-if="auth.user && message.user.id !== auth.user.id" class="btn-report" @click="reportTarget = { type: 'discussion_message', id: message.id }">
+                                <span v-if="isAdmin && message.user.id !== auth.user.id" class="admin-actions">
+                                    <button class="btn-action" @click="openEdit(`/api/admin/messages/${message.id}`, message, 'content')">Rediģēt</button>
+                                    <button class="btn-action btn-action-delete" @click="openDeleteMessage(message)">Dzēst</button>
+                                </span>
+                                <button v-else-if="auth.user && message.user.id !== auth.user.id" class="btn-report" @click="reportTarget = { type: 'discussion_message', id: message.id }">
                                     Ziņot
                                 </button>
                             </div>
@@ -157,6 +244,49 @@
                 </div>
             </template>
         </div>
+
+        <v-dialog max-width="480" v-model="editDialog">
+            <v-card class="dialog">
+                <v-card-title class="v-card-title">{{ editTarget?.field === 'title' ? 'Rediģēt tēmu' : 'Rediģēt ziņojumu' }}</v-card-title>
+                <v-card-text class="v-card-text">
+                    <v-text-field v-if="editTarget?.field === 'title'" v-model="editText" label="Nosaukums" maxlength="100" counter
+                        variant="outlined" density="compact" color="white">
+                    </v-text-field>
+                    <v-textarea v-else v-model="editText" label="Ziņojums" maxlength="1000" counter variant="outlined" density="compact"
+                        rows="5" no-resize color="white">
+                    </v-textarea>
+                    <div v-if="editError" class="form-error">{{ editError }}</div>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer></v-spacer>
+                    <v-btn class="v-dialog-button" @click="editDialog = false">
+                        <p class="v-btn-text">Atcelt</p>
+                    </v-btn>
+                    <v-btn class="v-dialog-button btn-save" :loading="isSavingEdit" @click="saveEdit">
+                        <p class="v-btn-text">Saglabāt</p>
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
+        <v-dialog max-width="400" v-model="deleteDialog">
+            <v-card class="dialog">
+                <v-card-title class="v-card-title">{{ deleteTarget?.title }}</v-card-title>
+                <v-card-text class="v-card-text">
+                    {{ deleteTarget?.text }}
+                    <div v-if="deleteError" class="form-error">{{ deleteError }}</div>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer></v-spacer>
+                    <v-btn class="v-dialog-button" @click="deleteDialog = false">
+                        <p class="v-btn-text">Atcelt</p>
+                    </v-btn>
+                    <v-btn class="v-dialog-button btn-delete-confirm" :loading="isDeleting" @click="confirmDelete">
+                        <p class="v-btn-text">Dzēst</p>
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
 
         <ReportDialog v-model="reportTarget" />
     </div>
@@ -327,8 +457,84 @@
     color: #bbb;
 }
 
-.discussion-meta .btn-report {
+.discussion-meta .btn-report,
+.discussion-meta .admin-actions {
     margin-left: auto;
+}
+
+.admin-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.btn-action {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 400;
+    color: #666;
+    cursor: pointer;
+    transition: color 0.15s;
+}
+
+.btn-action:hover {
+    color: #bbb;
+}
+
+.btn-action-delete:hover {
+    color: #ff5f5f;
+}
+
+.dialog {
+    background-color: rgb(0, 0, 0);
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.v-card-title {
+    color: white;
+}
+
+.v-card-text {
+    color: #b8b8b8;
+}
+
+.v-dialog-button {
+    background-color: rgb(0, 0, 0);
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    min-width: 70px;
+}
+
+.v-dialog-button:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.25);
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.v-btn-text {
+    color: white;
+    font-size: 10px;
+    margin: 0;
+}
+
+.btn-save {
+    border-color: rgba(74, 158, 255, 0.3);
+}
+
+.btn-save:hover {
+    background-color: rgba(74, 158, 255, 0.1);
+    border-color: rgba(74, 158, 255, 0.5);
+}
+
+.btn-delete-confirm {
+    border-color: rgba(255, 95, 95, 0.3);
+}
+
+.btn-delete-confirm:hover {
+    background-color: rgba(255, 95, 95, 0.12);
+    border-color: rgba(255, 95, 95, 0.6);
 }
 
 .message-text {

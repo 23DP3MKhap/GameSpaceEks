@@ -32,10 +32,16 @@ const removeDialog = ref(false)
 const gameToRemove = ref(null)
 const removeError = ref('')
 const isRemoving = ref(false)
+const clearNoteDialog = ref(false)
+const noteToClear = ref(null)
+const clearNoteError = ref('')
+const isClearingNote = ref(false)
 const reportTarget = ref(null)
 let orderBeforeDrag = []
 
 const isOwner = computed(() => auth.user?.id === list.value.user_id)
+const canModerate = computed(() => !isOwner.value && auth.user?.role === 'admin')
+const listUrl = computed(() => isOwner.value ? `/api/lists/${list.value.id}` : `/api/admin/lists/${list.value.id}`)
 
 const titleRules = [
     value => !!value?.trim() || 'Nosaukumam jābūt no 1 līdz 100 rakstzīmēm.',
@@ -70,7 +76,7 @@ async function saveList() {
     isSaving.value = true
     editError.value = ''
     try {
-        const response = await axios.put(`/api/lists/${list.value.id}`, {
+        const response = await axios.put(listUrl.value, {
             title: editTitle.value,
             description: editDescription.value,
             is_public: editIsPublic.value,
@@ -95,7 +101,7 @@ async function deleteList() {
     isDeleting.value = true
     deleteError.value = ''
     try {
-        await axios.delete(`/api/lists/${list.value.id}`)
+        await axios.delete(listUrl.value)
         router.push(`/User/${list.value.user_id}/Profile`)
     } catch {
         deleteError.value = 'Neizdevās dzēst sarakstu. Mēģini vēlreiz.'
@@ -202,6 +208,26 @@ async function removeGame() {
         isRemoving.value = false
     }
 }
+
+function openClearNote(game) {
+    noteToClear.value = game
+    clearNoteError.value = ''
+    clearNoteDialog.value = true
+}
+
+async function clearNote() {
+    isClearingNote.value = true
+    clearNoteError.value = ''
+    try {
+        await axios.delete(`/api/admin/lists/${list.value.id}/games/${noteToClear.value.id}/note`)
+        noteToClear.value.pivot.note = null
+        clearNoteDialog.value = false
+    } catch {
+        clearNoteError.value = 'Neizdevās notīrīt piezīmi. Mēģini vēlreiz.'
+    } finally {
+        isClearingNote.value = false
+    }
+}
 </script>
 
 
@@ -231,7 +257,7 @@ async function removeGame() {
     
                     <p v-if="list.description" class="list-description">{{ list.description }}</p>
     
-                    <div v-if="isOwner" class="list-actions">
+                    <div v-if="isOwner || canModerate" class="list-actions">
                         <v-btn class="btn-edit" @click="openEdit">Rediģēt</v-btn>
                         <v-btn class="btn-delete" @click="openDelete">Dzēst</v-btn>
                     </div>
@@ -276,6 +302,10 @@ async function removeGame() {
                                 <button class="control-btn" @click="openNote(game)">Piezīme</button>
                                 <button class="control-btn control-remove" @click="openRemove(game)">Noņemt</button>
                             </div>
+
+                            <div v-else-if="canModerate && game.pivot.note" class="game-controls">
+                                <button class="control-btn control-remove" @click="openClearNote(game)">Notīrīt piezīmi</button>
+                            </div>
                         </div>
     
                         <div v-if="list.games.length === 0" class="empty-state">
@@ -315,7 +345,7 @@ async function removeGame() {
                             no-resize
                         ></v-textarea>
 
-                        <div class="visibility-row">
+                        <div v-if="isOwner" class="visibility-row">
                             <span class="visibility-label">Publisks saraksts</span>
                             <v-switch v-model="editIsPublic" color="white" density="compact" hide-details></v-switch>
                         </div>
@@ -397,6 +427,25 @@ async function removeGame() {
                     </v-btn>
                     <v-btn class="v-dialog-button btn-delete-confirm" :loading="isRemoving" @click="removeGame">
                         <p class="v-btn-text">Noņemt</p>
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
+        <v-dialog max-width="400" v-model="clearNoteDialog">
+            <v-card class="dialog">
+                <v-card-title class="v-card-title">Notīrīt piezīmi?</v-card-title>
+                <v-card-text class="v-card-text">
+                    Piezīme pie spēles „{{ noteToClear?.title }}“ tiks neatgriezeniski dzēsta.
+                    <div v-if="clearNoteError" class="form-error mt-2">{{ clearNoteError }}</div>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer></v-spacer>
+                    <v-btn class="v-dialog-button" @click="clearNoteDialog = false">
+                        <p class="v-btn-text">Atcelt</p>
+                    </v-btn>
+                    <v-btn class="v-dialog-button btn-delete-confirm" :loading="isClearingNote" @click="clearNote">
+                        <p class="v-btn-text">Notīrīt</p>
                     </v-btn>
                 </v-card-actions>
             </v-card>

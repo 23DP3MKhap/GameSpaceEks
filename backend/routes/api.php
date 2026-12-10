@@ -135,9 +135,20 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
     Route::post('/admin/games/{id}/refresh', [AdminController::class, 'refreshGame']);
 
     Route::get('/admin/reviews', [AdminController::class, 'getReviews']);
+    Route::put('/admin/reviews/{id}', [AdminController::class, 'updateReview']);
     Route::delete('/admin/reviews/{id}', [AdminController::class, 'deleteReview']);
 
+    Route::put('/admin/discussions/{id}', [AdminController::class, 'updateDiscussion']);
+    Route::delete('/admin/discussions/{id}', [AdminController::class, 'deleteDiscussion']);
+    Route::put('/admin/messages/{id}', [AdminController::class, 'updateMessage']);
+    Route::delete('/admin/messages/{id}', [AdminController::class, 'deleteMessage']);
+
+    Route::put('/admin/lists/{id}', [AdminController::class, 'updateList']);
+    Route::delete('/admin/lists/{id}', [AdminController::class, 'deleteList']);
+    Route::delete('/admin/lists/{id}/games/{gameId}/note', [AdminController::class, 'deleteListNote']);
+
     Route::delete('/admin/users/{id}/collection', [AdminController::class, 'deleteUserCollection']);
+    Route::delete('/admin/users/{id}/collection/{gameId}/note', [AdminController::class, 'deleteCollectionNote']);
     Route::delete('/admin/users/{id}/avatar', [AdminController::class, 'deleteUserAvatar']);
 
     Route::get('/admin/reports', [AdminController::class, 'getReports']);

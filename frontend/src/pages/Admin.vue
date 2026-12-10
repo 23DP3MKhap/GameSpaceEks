@@ -56,12 +56,15 @@ let searchTimeout = null
 
 const editUserDialog = ref(false)
 const editGameDialog = ref(false)
+const editReviewDialog = ref(false)
 
 const editingUser = ref({})
 const editingGame = ref({})
+const editingReview = ref({})
 
 const userError = ref('')
 const gameError = ref('')
+const reviewError = ref('')
 
 const confirmDialog = ref(false)
 const confirmAction = ref(null)
@@ -153,6 +156,26 @@ async function saveGame() {
     }
     editGameDialog.value = false
     await Promise.all([loadGames(), loadReviews()])
+}
+
+function openEditReview(review) {
+    editingReview.value = { ...review }
+    reviewError.value = ''
+    editReviewDialog.value = true
+}
+
+async function saveReview() {
+    reviewError.value = ''
+    try {
+        await axios.put(`/api/admin/reviews/${editingReview.value.id}`, editingReview.value)
+    } catch (error) {
+        reviewError.value = error.response?.status === 422
+            ? 'Virsrakstam jābūt no 1 līdz 50 rakstzīmēm, tekstam no 10 līdz 500 rakstzīmēm.'
+            : 'Neizdevās saglabāt. Mēģini vēlreiz.'
+        return
+    }
+    editReviewDialog.value = false
+    await loadReviews()
 }
 
 function confirm(message, action) {
@@ -455,6 +478,7 @@ async function resolveReports(report, decision) {
                                         <td>{{ review.title }}</td>
                                         <td class="content-cell">{{ review.content }}</td>
                                         <td class="actions">
+                                            <button class="btn-edit" @click="openEditReview(review)">Rediģēt</button>
                                             <button class="btn-delete" @click="confirm(`Dzēst atsauksmi no ${review.user?.username}?`, () => deleteReview(review.id))">Dzēst</button>
                                         </td>
                                     </tr>
@@ -556,6 +580,32 @@ async function resolveReports(report, decision) {
                         <p class="v-btn-text">Atcelt</p>
                     </v-btn>
                     <v-btn class="v-dialog-button btn-save" @click="saveGame">
+                        <p class="v-btn-text">Saglabāt</p>
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
+        <v-dialog max-width="480" v-model="editReviewDialog">
+            <v-card class="dialog">
+                <v-card-title class="v-card-title">Rediģēt Atsauksmi</v-card-title>
+                <v-card-text class="v-card-text">
+                    <div class="edit-field">
+                        <label class="edit-label">Virsraksts</label>
+                        <input class="edit-input" maxlength="50" v-model="editingReview.title">
+                    </div>
+                    <div class="edit-field">
+                        <label class="edit-label">Saturs</label>
+                        <textarea class="edit-input edit-textarea" maxlength="500" v-model="editingReview.content"></textarea>
+                    </div>
+                    <div v-if="reviewError" class="form-error">{{ reviewError }}</div>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer></v-spacer>
+                    <v-btn class="v-dialog-button" @click="editReviewDialog = false">
+                        <p class="v-btn-text">Atcelt</p>
+                    </v-btn>
+                    <v-btn class="v-dialog-button btn-save" @click="saveReview">
                         <p class="v-btn-text">Saglabāt</p>
                     </v-btn>
                 </v-card-actions>

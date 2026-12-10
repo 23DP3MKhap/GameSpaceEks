@@ -25,6 +25,10 @@ const removeDialog = ref(false)
 const removeTarget = ref(null)
 const removeError = ref('')
 const isRemoving = ref(false)
+const clearNoteDialog = ref(false)
+const noteToClear = ref(null)
+const clearNoteError = ref('')
+const isClearingNote = ref(false)
 const settingsPasswordConfirm = ref('')
 const settingsDialog = ref(false)
 const settingsUsername = ref('')
@@ -121,6 +125,7 @@ const initials = computed(() => {
 })
 
 const isOwner = computed(() => auth.user?.id == route.params.id)
+const canModerate = computed(() => !isOwner.value && auth.user?.role === 'admin')
 
 const avatarError = 'Atļauti JPG, PNG vai WEBP attēli līdz 5 MB'
 
@@ -499,6 +504,26 @@ async function removeGame() {
     }
 }
 
+function openClearNote(item) {
+    noteToClear.value = item
+    clearNoteError.value = ''
+    clearNoteDialog.value = true
+}
+
+async function clearNote() {
+    isClearingNote.value = true
+    clearNoteError.value = ''
+    try {
+        await axios.delete(`/api/admin/users/${route.params.id}/collection/${noteToClear.value.game.id}/note`)
+        noteToClear.value.note = ''
+        clearNoteDialog.value = false
+    } catch {
+        clearNoteError.value = 'Neizdevās notīrīt piezīmi. Mēģini vēlreiz.'
+    } finally {
+        isClearingNote.value = false
+    }
+}
+
 onMounted(async () => {
     let userData
     try {
@@ -656,6 +681,7 @@ watch(deleteConfirmation, (open) => {
                         </div>
                         <v-rating class="entry-score" v-if="item.rating !== null" :model-value="item.rating" readonly size="small"></v-rating>
                         <button v-if="isOwner" class="btn-remove-entry" @click="confirmRemove(item.game)">Noņemt</button>
+                        <button v-else-if="canModerate && item.note" class="btn-remove-entry" @click="openClearNote(item)">Notīrīt piezīmi</button>
                     </div>
 
                     <div v-if="collection.length === 0" class="empty-state">
@@ -850,6 +876,25 @@ watch(deleteConfirmation, (open) => {
                     </v-btn>
                     <v-btn class="v-dialog-button btn-delete-confirm" :loading="isRemoving" @click="removeGame">
                         <p class="v-btn-text">Noņemt</p>
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
+        <v-dialog max-width="400" v-model="clearNoteDialog">
+            <v-card class="dialog">
+                <v-card-title class="v-card-title">Notīrīt piezīmi?</v-card-title>
+                <v-card-text class="v-card-text">
+                    Piezīme pie spēles „{{ noteToClear?.game.title }}“ tiks neatgriezeniski dzēsta.
+                    <div v-if="clearNoteError" class="field-hint hint-error mt-2">{{ clearNoteError }}</div>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer></v-spacer>
+                    <v-btn class="v-dialog-button" @click="clearNoteDialog = false">
+                        <p class="v-btn-text">Atcelt</p>
+                    </v-btn>
+                    <v-btn class="v-dialog-button btn-delete-confirm" :loading="isClearingNote" @click="clearNote">
+                        <p class="v-btn-text">Notīrīt</p>
                     </v-btn>
                 </v-card-actions>
             </v-card>
